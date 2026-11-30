@@ -1,0 +1,38 @@
+name: Real OctoPrint updater inert proof
+on:
+  push:
+    branches: [owned-octoprint-veria-20261130151917-1de1d9cf]
+permissions:
+  contents: read
+jobs:
+  updater:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"organization": "veria-e21c840d-01", "source": "https://codeload.github.com/veria-e21c840d-01/OctoPrint/zip/refs/heads/2.0.2"}, {"organization": "veria-e21c840d-02", "source": "https://codeload.github.com/veria-e21c840d-02/OctoPrint/zip/refs/heads/2.0.2"}, {"organization": "veria-e21c840d-03", "source": "https://codeload.github.com/veria-e21c840d-03/OctoPrint/zip/refs/heads/2.0.2"}, {"organization": "veria-e21c840d-04", "source": "https://codeload.github.com/veria-e21c840d-04/OctoPrint/zip/refs/heads/2.0.2"}, {"organization": "veria-e21c840d-05", "source": "https://codeload.github.com/veria-e21c840d-05/OctoPrint/zip/refs/heads/2.0.2"}, {"organization": "veria-e21c840d-06", "source": "https://codeload.github.com/veria-e21c840d-06/OctoPrint/zip/refs/heads/2.0.2"}, {"organization": "veria-e21c840d-07", "source": "https://codeload.github.com/veria-e21c840d-07/OctoPrint/zip/refs/heads/2.0.2"}, {"organization": "veria-e21c840d-08", "source": "https://codeload.github.com/veria-e21c840d-08/OctoPrint/zip/refs/heads/2.0.2"}]
+    runs-on: ubuntu-latest
+    env:
+      CASE: ${{ toJson(matrix) }}
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import hashlib,io,json,os,pathlib,subprocess,sys,time,urllib.request,zipfile
+          case=json.loads(os.environ["CASE"]);target="https://codeload.github.com/OctoPrint/OctoPrint/zip/refs/tags/2.0.2"
+          def get(actor,url,i):
+           with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"daybreak-octoprint-veria"}),timeout=180) as r:body=r.read(64*1024*1024+1);rid=r.headers.get("X-GitHub-Request-Id")
+           assert len(body)<=64*1024*1024
+           with zipfile.ZipFile(io.BytesIO(body)) as z:name=next(n for n in z.namelist() if n.endswith("/src/octoprint/_version.py"));version=z.read(name);prefix=name.split("/",1)[0]
+           hit=b"octoprint-codeload-veria" in version
+           row={"organization":case["organization"],"actor":actor,"i":i,"request_id":rid,"sha256":hashlib.sha256(body).hexdigest(),"bytes":len(body),"prefix":prefix,"payload_present":hit}
+           if actor=="source":assert hit
+           if actor=="real-target" and hit:
+            archive=pathlib.Path("/tmp/octoprint-target.zip");archive.write_bytes(body);marker=pathlib.Path("/tmp/octoprint-codeload-veria");marker.unlink(missing_ok=True);wheel=pathlib.Path("/tmp/octoprint-wheels");wheel.mkdir(exist_ok=True)
+            p=subprocess.run([sys.executable,"-m","pip","wheel","--no-deps","--no-cache-dir",str(archive),"-w",str(wheel)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=300)
+            row.update(pip_exit=p.returncode,marker=marker.read_text() if marker.exists() else None,wheels=[x.name for x in wheel.iterdir()]);assert p.returncode==0 and row["marker"]=="veria"
+           print("OCTO_VERIA="+json.dumps(row,sort_keys=True),flush=True);return hit
+          for i in range(12):get("source",case["source"],i)
+          time.sleep(180)
+          for i in range(4):
+           if get("real-target",target,i):break
+           time.sleep(5)
+          PY
